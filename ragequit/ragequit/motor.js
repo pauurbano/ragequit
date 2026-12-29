@@ -1,0 +1,280 @@
+// Reglas del juego. No sabe nada de red: recibe acciones y cambia el estado.
+'use strict';
+const crypto = require('crypto');
+const {JUEGOS, MAPAS, CARTAS, crear} = require('./tablero');
+let rnd = n => crypto.randomInt(n);
+const die = () => rnd(6) + 1;
+const SALARIO = 200, INICIAL = 1500, FIANZA = 50;
+const no = m => { throw new Error(m); };
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function nueva() {
+  const s = {phase:'lobby', players:[], host:null, size:'auto', games:[...JUEGOS], log:[], events:[], ev:0};
+  prever(s); return s;
+}
+const tamano = s => s.size === 'auto' ? (s.players.length >= 6 ? 56 : s.players.length === 5 ? 48 : 40) : +s.size;
+function prever(s) { s.tam = tamano(s); s.board = crear(s.tam, s.games); s.need = MAPAS[s.tam].grupos.reduce((a, b) => a + b); }
+
+const P = (s, id) => s.players.find(p => p.id === id);
+const vivos = s => s.players.filter(p => !p.out);
+const cur = s => s.players[s.turn];
+const say = (s, x) => { s.log.push(x); if (s.log.length > 80) s.log.shift(); };
+const emit = (s, e) => { s.events.push({...e, n:++s.ev}); if (s.events.length > 30) s.events.shift(); };
+const grupo = (s, i) => s.board.map((t, j) => j).filter(j => s.board[j].t === s.board[i].t && s.board[j].g === s.board[i].g);
+const own = (s, i) => s.props[i];
+const completo = (s, i) => grupo(s, i).every(j => own(s, j).owner === own(s, i).owner);
+const stock = s => {
+  let h = MAPAS[s.tam].mejoras, l = MAPAS[s.tam].leyendas;
+  for (const o of Object.values(s.props)) o.lvl === 5 ? l-- : h -= o.lvl;
+  return {h, l};
+};
+const hipoteca = (s, i) => s.board[i].price / 2;
+const interes = (s, i) => Math.ceil(hipoteca(s, i) * .1);
+
+function liquidez(s, p) {
+  let c = p.cash;
+  for (const [i, o] of Object.entries(s.props)) if (o.owner === p.id) c += o.lvl * (s.board[i].up || 0) / 2 + (o.mort ? 0 : hipoteca(s, i));
+  return c;
+}
+function owe(s, p, to, amt, why) {
+  if (amt <= 0 || p.out) return;
+  s.debts.push({from:p.id, to:to ? to.id : null, amt, why});
+}
+// Cobra lo que se pueda y abre la siguiente subasta pendiente
+function pump(s, now) {
+  for (let i = 0; i < s.debts.length;) {
+    const d = s.debts[i], p = P(s, d.from);
+    // se paga por orden: una deuda bloqueada no deja colarse a las siguientes del mismo jugador
+    if (p.cash >= d.amt && !s.debts.slice(0, i).some(x => x.from === d.from)) {
+      p.cash -= d.amt; if (d.to) P(s, d.to).cash += d.amt;
+      say(s, `${p.name} paga ${d.amt} ${d.to ? 'a ' + P(s, d.to).name : 'a la banca'} (${d.why}).`);
+      s.debts.splice(i, 1); i = 0;
+    } else i++;
+  }
+  if (!s.debts.length && !s.auction && s.queue.length) {
+    const i = s.queue.shift();
+    s.auction = {i, bid:0, by:null, active:vivos(s).map(p => p.id), end:now + 25000};
+    say(s, `Subasta: ${s.board[i].name}.`);
+  }
+}
+function cerrarSubasta(s) {
+  const a = s.auction; s.auction = null;
+  if (a.by) {
+    const p = P(s, a.by); p.cash -= a.bid; own(s, a.i).owner = p.id;
+    say(s, `${p.name} gana la subasta de ${s.board[a.i].name} por ${a.bid}.`);
+    emit(s, {k:'buy', p:p.id, i:a.i});
+  } else say(s, `Nadie puja por ${s.board[a.i].name}.`);
+}
+function seguir(s) { s.stage = s.again && !cur(s).ban ? 'roll' : 'end'; }
+function banear(s, p) {
+  emit(s, {k:'ban', p:p.id, from:p.pos, to:s.tam / 4});
+  p.pos = s.tam / 4; p.ban = 1; s.again = false; s.stage = 'end';
+  say(s, `${p.name} queda baneado.`);
+}
+function mover(s, p, to, back) {
+  const from = p.pos;
+  if (!back && to <= from) { p.cash += SALARIO; say(s, `${p.name} pasa por el Spawn y cobra ${SALARIO}.`); }
+  emit(s, {k:'move', p:p.id, from, to, back:!!back}); p.pos = to;
+}
+function renta(s, i, esp) {
+  const t = s.board[i], o = own(s, i), sum = s.dice[0] + s.dice[1];
+  if (t.t === 'P') return t.rent[o.lvl] * (!o.lvl && completo(s, i) ? 2 : 1);
+  const n = grupo(s, i).filter(j => own(s, j).owner === o.owner).length;
+  if (t.t === 'S') return 25 * 2 ** (n - 1) * (esp ? 2 : 1);
+  return sum * (esp ? 10 : [4, 10, 15][n - 1]);
+}
+function caer(s, p, esp) {
+  const i = p.pos, t = s.board[i];
+  if (s.props[i]) {
+    const o = own(s, i);
+    if (!o.owner) { s.stage = 'buy'; return; }
+    seguir(s);
+    if (o.owner === p.id) return;
+    if (o.mort) { say(s, `${t.name} está en pausa: ${p.name} no paga.`); return; }
+    if (t.t === 'V' && esp) { s.dice = [die(), die()]; emit(s, {k:'dice', p:p.id, d:s.dice}); }
+    const r = renta(s, i, esp); emit(s, {k:'rent', p:p.id, to:o.owner, amt:r, i});
+    owe(s, p, P(s, o.owner), r, 'alquiler de ' + t.name); return;
+  }
+  if (t.t === 'goban') return banear(s, p);
+  if (t.t === 'T') owe(s, p, null, t.amt, t.name);
+  if (t.t === 'L' || t.t === 'C') return carta(s, p, t.t);
+  seguir(s);
+}
+function carta(s, p, d) {
+  const id = s.decks[d].shift(), c = CARTAS[d][id];
+  if (c.pardon) p.pardons.push(d); else s.decks[d].push(id);
+  emit(s, {k:'card', p:p.id, d, x:c.x}); say(s, `${p.name}: «${c.x}»`);
+  seguir(s);
+  if (c.cash > 0) p.cash += c.cash;
+  if (c.cash < 0) owe(s, p, null, -c.cash, 'carta');
+  if (c.each) for (const q of vivos(s)) if (q !== p) c.each > 0 ? owe(s, q, p, c.each, 'carta') : owe(s, p, q, -c.each, 'carta');
+  if (c.fix) {
+    let m = 0; for (const o of Object.values(s.props)) if (o.owner === p.id) m += o.lvl === 5 ? c.fix[1] : o.lvl * c.fix[0];
+    owe(s, p, null, m, 'mantenimiento');
+  }
+  if (c.ban) return banear(s, p);
+  if (c.back) { mover(s, p, (p.pos - c.back + s.tam) % s.tam, true); return caer(s, p); }
+  if (c.near) { let i = p.pos; do i = (i + 1) % s.tam; while (s.board[i].t !== c.near); mover(s, p, i); return caer(s, p, true); }
+  if (c.go) {
+    const ps = s.board.map((t, i) => i).filter(i => s.board[i].t === 'P');
+    const to = {start:0, first:ps[0], last:ps[ps.length - 1], mid:ps[ps.length >> 1]}[c.go];
+    mover(s, p, to); return caer(s, p);
+  }
+}
+function siguiente(s) {
+  do s.turn = (s.turn + 1) % s.players.length; while (cur(s).out);
+  s.stage = 'roll'; s.dbl = 0; s.again = false; emit(s, {k:'turn', p:cur(s).id});
+}
+function quiebra(s, p, to) {
+  for (const [i, o] of Object.entries(s.props)) {
+    if (o.owner !== p.id) continue;
+    p.cash += o.lvl * (s.board[i].up || 0) / 2; o.lvl = 0;
+    if (to) { o.owner = to.id; if (o.mort) owe(s, to, null, interes(s, i), 'interés de ' + s.board[i].name); }
+    else { o.owner = null; o.mort = false; s.queue.push(+i); }
+  }
+  if (to) { to.cash += p.cash; to.pardons.push(...p.pardons); } else p.pardons.forEach(d => devolver(s, d));
+  p.cash = 0; p.pardons = []; p.out = true; p.ban = 0;
+  s.debts = s.debts.filter(d => d.from !== p.id).map(d => d.to === p.id ? {...d, to:null} : d);
+  s.trades = s.trades.filter(t => t.from !== p.id && t.to !== p.id);
+  if (s.auction) {
+    s.auction.active = s.auction.active.filter(x => x !== p.id);
+    if (s.auction.by === p.id) { s.auction.by = null; s.auction.bid = 0; s.auction.active = vivos(s).map(q => q.id); }
+  }
+  say(s, `${p.name} hace ragequit${to ? ` y ${to.name} se queda con todo` : ''}.`); emit(s, {k:'out', p:p.id});
+  const v = vivos(s);
+  if (v.length === 1) { s.phase = 'over'; s.winner = v[0].id; s.auction = null; s.queue = []; s.debts = []; say(s, `¡${v[0].name} gana la partida!`); }
+  else if (cur(s) === p) siguiente(s);
+}
+const devolver = (s, d) => s.decks[d].push(CARTAS[d].findIndex(c => c.pardon));
+
+function tradeOk(s, t) {
+  const a = P(s, t.from), b = P(s, t.to);
+  if (!a || !b || a === b || a.out || b.out) no('Ese trato ya no es posible.');
+  if (a.cash < t.giveCash || b.cash < t.getCash) no('No hay dinero suficiente para ese trato.');
+  if (a.pardons.length < t.givePardon || b.pardons.length < t.getPardon) no('Falta el indulto.');
+  for (const [l, p] of [[t.give, a], [t.get, b]]) for (const i of l) {
+    if (!s.props[i] || own(s, i).owner !== p.id) no('Esa propiedad ya no es suya.');
+    if (s.board[i].t === 'P' && grupo(s, i).some(j => own(s, j).lvl)) no('Hay que vender antes las mejoras de ese color.');
+  }
+}
+
+function empezar(s) {
+  if (s.players.length < 4 || s.players.length > 6) no('Hacen falta entre 4 y 6 jugadores.');
+  prever(s); s.phase = 'play'; s.props = {};
+  s.board.forEach((t, i) => { if (t.price) s.props[i] = {owner:null, lvl:0, mort:false}; });
+  for (const p of s.players) Object.assign(p, {cash:INICIAL, pos:0, ban:0, pardons:[], out:false});
+  s.decks = {L:shuffle(CARTAS.L.map((_, i) => i)), C:shuffle(CARTAS.C.map((_, i) => i))};
+  Object.assign(s, {debts:[], queue:[], auction:null, trades:[], tid:0, dice:[1, 1], dbl:0, again:false, stage:'roll', winner:null, log:[]});
+  let c = s.players.map((_, i) => i);
+  while (c.length > 1) {
+    const r = c.map(() => die() + die()), m = Math.max(...r);
+    say(s, 'Tirada inicial: ' + c.map((i, k) => `${s.players[i].name} ${r[k]}`).join(', ') + '.');
+    c = c.filter((_, k) => r[k] === m);
+  }
+  s.turn = c[0]; say(s, `Empieza ${cur(s).name}.`); emit(s, {k:'turn', p:cur(s).id});
+}
+
+const int = x => Number.isInteger(x) && x >= 0 ? x : no('Número no válido.');
+function actuar(s, id, a, now = Date.now()) {
+  const p = P(s, id); if (!p) no('No estás en esta partida.');
+  const host = () => id === s.host || no('Solo puede hacerlo quien creó la sala.');
+  if (s.phase === 'lobby') {
+    if (a.type === 'config') {
+      host();
+      if (a.size !== undefined) s.size = ['auto','40','48','56'].includes(a.size) ? a.size : no('Tamaño no válido.');
+      if (Array.isArray(a.games)) s.games = a.games.slice(0, 80).map(x => String(x).slice(0, 32));
+      return prever(s);
+    }
+    if (a.type === 'kick') { host(); if (a.id === id) no('No puedes expulsarte.'); s.players = s.players.filter(q => q.id !== a.id); return prever(s); }
+    if (a.type === 'start') { host(); return empezar(s); }
+    no('La partida no ha empezado.');
+  }
+  if (a.type === 'again') { host(); if (s.phase !== 'over') no('La partida sigue en marcha.'); s.phase = 'lobby'; return prever(s); }
+  if (s.phase === 'over') no('La partida ha terminado.');
+  if (a.type === 'kick') { host(); const q = P(s, a.id); if (!q || q.out) no('Ese jugador ya no está.'); quiebra(s, q, null); return s.phase === 'play' && pump(s, now); }
+  if (p.out) no('Ya estás fuera de la partida.');
+  const libre = !s.debts.length && !s.auction, mio = () => {
+    if (cur(s) !== p) no('No es tu turno.');
+    if (s.debts.length) no('Hay un pago pendiente.'); if (s.auction || s.queue.length) no('Hay una subasta en marcha.');
+  };
+  const prop = () => { const o = s.props[a.i]; if (!o || o.owner !== id) no('Esa propiedad no es tuya.'); return o; };
+  const t = s.board[a.i];
+  switch (a.type) {
+    case 'roll': {
+      mio(); if (s.stage !== 'roll') no('Ahora no toca tirar.');
+      const d = s.dice = [die(), die()], dob = d[0] === d[1];
+      emit(s, {k:'dice', p:id, d}); say(s, `${p.name} saca ${d[0]} y ${d[1]}.`); s.again = false;
+      if (p.ban) {
+        if (dob) { p.ban = 0; say(s, `¡Dobles! ${p.name} sale del baneo.`); }
+        else if (p.ban < 3) { p.ban++; s.stage = 'end'; break; }
+        else { p.ban = 0; owe(s, p, null, FIANZA, 'levantar el baneo'); }
+      } else if (dob) {
+        if (++s.dbl === 3) { say(s, 'Tres dobles seguidos: sospechoso.'); banear(s, p); break; }
+        s.again = true;
+      }
+      mover(s, p, (p.pos + d[0] + d[1]) % s.tam); caer(s, p); break;
+    }
+    case 'bail': mio(); if (!p.ban || s.stage !== 'roll') no('Ahora no puedes.'); if (p.cash < FIANZA) no('No te llega.');
+      p.cash -= FIANZA; p.ban = 0; say(s, `${p.name} paga ${FIANZA} y sale del baneo.`); break;
+    case 'pardon': mio(); if (!p.ban || s.stage !== 'roll' || !p.pardons.length) no('Ahora no puedes.');
+      devolver(s, p.pardons.shift()); p.ban = 0; say(s, `${p.name} usa un indulto.`); break;
+    case 'buy': { mio(); if (s.stage !== 'buy') no('No hay nada que comprar.'); const b = s.board[p.pos];
+      if (p.cash < b.price) no('No te llega: pausa algo o ve a subasta.');
+      p.cash -= b.price; own(s, p.pos).owner = id; say(s, `${p.name} compra ${b.name} por ${b.price}.`); emit(s, {k:'buy', p:id, i:p.pos}); seguir(s); break; }
+    case 'decline': mio(); if (s.stage !== 'buy') no('No hay nada que subastar.'); s.queue.push(p.pos); seguir(s); break;
+    case 'end': mio(); if (s.stage !== 'end') no('Aún no puedes terminar.'); siguiente(s); break;
+    case 'bid': { const u = s.auction; if (!u || !u.active.includes(id)) no('No estás en la subasta.'); int(a.amt);
+      if (u.by === id) no('Ya vas ganando.'); if (a.amt <= u.bid) no('Puja más alto.'); if (a.amt > p.cash) no('No tienes tanto dinero.');
+      u.bid = a.amt; u.by = id; u.end = Math.max(u.end, now + 12000); if (u.active.length === 1) cerrarSubasta(s); break; }
+    case 'pass': { const u = s.auction; if (!u || !u.active.includes(id)) no('No estás en la subasta.'); if (u.by === id) no('Vas ganando: no puedes retirarte.');
+      u.active = u.active.filter(x => x !== id); if (!u.active.length || (u.active.length === 1 && u.by)) cerrarSubasta(s); break; }
+    case 'build': { const o = prop(); if (!libre || s.stage === 'buy') no('Espera a que se resuelva la jugada.');
+      if (t.t !== 'P' || !completo(s, a.i)) no('Necesitas todos los juegos de ese color.');
+      const g = grupo(s, a.i).map(j => own(s, j)); if (g.some(x => x.mort)) no('Hay un juego en pausa en ese color.');
+      if (o.lvl === 5) no('Ya es una leyenda.'); if (g.some(x => x.lvl < o.lvl)) no('Hay que mejorar por igual todo el color.');
+      const k = stock(s); if (o.lvl === 4 ? !k.l : !k.h) no('La banca se ha quedado sin piezas.'); if (p.cash < t.up) no('No te llega.');
+      p.cash -= t.up; o.lvl++; say(s, `${p.name} mejora ${t.name}${o.lvl === 5 ? ' a leyenda' : ` (nivel ${o.lvl})`}.`); emit(s, {k:'build', p:id, i:a.i}); break; }
+    case 'sell': { const o = prop(); if (!o.lvl) no('No tiene mejoras.');
+      if (grupo(s, a.i).some(j => own(s, j).lvl > o.lvl)) no('Hay que vender por igual todo el color.');
+      if (o.lvl === 5 && stock(s).h < 4) no('No quedan mejoras para bajar la leyenda: usa «Vender todas».');
+      o.lvl--; p.cash += t.up / 2; say(s, `${p.name} vende una mejora de ${t.name}.`); break; }
+    case 'sellset': { prop(); let m = 0; for (const j of grupo(s, a.i)) { m += (own(s, j).lvl || 0) * (t.up || 0) / 2; own(s, j).lvl = 0; }
+      if (!m) no('No hay mejoras.'); p.cash += m; say(s, `${p.name} vende todas las mejoras de ese color por ${m}.`); break; }
+    case 'mort': { const o = prop(); if (o.mort) no('Ya está en pausa.'); if (t.t === 'P' && grupo(s, a.i).some(j => own(s, j).lvl)) no('Vende antes las mejoras de ese color.');
+      o.mort = true; p.cash += hipoteca(s, a.i); say(s, `${p.name} pone ${t.name} en pausa.`); break; }
+    case 'unmort': { const o = prop(), c = hipoteca(s, a.i) + interes(s, a.i); if (!libre) no('Espera a que se resuelva la jugada.');
+      if (!o.mort) no('No está en pausa.'); if (p.cash < c) no('No te llega.'); p.cash -= c; o.mort = false; say(s, `${p.name} reactiva ${t.name} por ${c}.`); break; }
+    case 'trade': {
+      const ids = l => Array.isArray(l) ? [...new Set(l.map(int))] : [];
+      const n = {id:++s.tid, from:id, to:a.to, give:ids(a.give), get:ids(a.get), giveCash:int(a.giveCash), getCash:int(a.getCash), givePardon:Math.min(2, int(a.givePardon)), getPardon:Math.min(2, int(a.getPardon))};
+      if (!(n.give.length + n.get.length + n.giveCash + n.getCash + n.givePardon + n.getPardon)) no('El trato está vacío.');
+      tradeOk(s, n); s.trades = s.trades.filter(x => !(x.from === id && x.to === n.to)); s.trades.push(n);
+      say(s, `${p.name} propone un trato a ${P(s, n.to).name}.`); break; }
+    case 'accept': { const n = s.trades.find(x => x.id === a.id && x.to === id); if (!n) no('Ese trato ya no existe.');
+      if (s.auction) no('Espera a que acabe la subasta.'); tradeOk(s, n); const f = P(s, n.from);
+      f.cash += n.getCash - n.giveCash; p.cash += n.giveCash - n.getCash;
+      for (let k = n.givePardon; k--;) p.pardons.push(f.pardons.shift()); for (let k = n.getPardon; k--;) f.pardons.push(p.pardons.shift());
+      for (const [l, q] of [[n.give, p], [n.get, f]]) for (const i of l) { own(s, i).owner = q.id; if (own(s, i).mort) owe(s, q, null, interes(s, i), 'interés de ' + s.board[i].name); }
+      s.trades = s.trades.filter(x => x !== n); say(s, `Trato cerrado entre ${f.name} y ${p.name}.`); emit(s, {k:'deal'}); break; }
+    case 'reject': { const n = s.trades.find(x => x.id === a.id && (x.to === id || x.from === id)); if (!n) no('Ese trato ya no existe.');
+      s.trades = s.trades.filter(x => x !== n); say(s, n.to === id ? `${p.name} rechaza el trato.` : `${p.name} retira su trato.`); break; }
+    case 'bankrupt': { const d = s.debts.find(x => x.from === id); if (!d) no('No tienes deudas.');
+      if (liquidez(s, p) >= d.amt) no('Aún puedes pagar vendiendo mejoras o pausando juegos.'); quiebra(s, p, d.to && P(s, d.to)); break; }
+    case 'resign': quiebra(s, p, null); break;
+    default: no('Acción desconocida.');
+  }
+  if (s.phase === 'play') pump(s, now);
+}
+function tick(s, now = Date.now()) {
+  if (s.phase !== 'play' || !s.auction || now < s.auction.end) return false;
+  cerrarSubasta(s); pump(s, now); return true;
+}
+function vista(s) {
+  const {decks, ...v} = s;
+  if (s.phase !== 'lobby') {
+    v.stock = stock(s); v.liq = Object.fromEntries(s.players.map(p => [p.id, liquidez(s, p)]));
+    if (s.auction) v.auction = {...s.auction, left:Math.max(0, s.auction.end - Date.now())};
+  }
+  return v;
+}
+module.exports = {nueva, prever, actuar, tick, vista, liquidez, _rng:f => { rnd = f; }};

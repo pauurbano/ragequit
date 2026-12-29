@@ -1,0 +1,13 @@
+RAGEQUIT
+
+Para jugar
+1. Instala Node.js 18 o superior (https://nodejs.org) si no lo tienes.
+2. Descomprime la carpeta y haz doble clic en iniciar.bat.
+3. En la ventana negra saldrá el enlace de Cloudflare. Crea la sala en tu navegador y pulsa "Copiar invitación".
+4. Tus amigos abren el enlace. Deja la ventana negra abierta mientras jugáis.
+
+Si alguien se cae, vuelve a entrar con el mismo nombre (puede tardar unos 35 segundos en liberarse).
+Si cierras el servidor, la partida se guarda en partidas.json, pero el enlace cambia: pasa el nuevo.
+
+Cambiar cosas: juegos, precios, cartas y casillas están en tablero.js.
+Comprobar las reglas tras un cambio: node prueba.js

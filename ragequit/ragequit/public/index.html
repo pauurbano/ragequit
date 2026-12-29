@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ragequit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&family=Titan+One&display=swap">
+<link rel="stylesheet" href="estilo.css"></head><body>
+<main id="puerta">
+  <section class="poster"><h1>Ragequit</h1><p>Compra juegos, sube el alquiler y arruina a tus amigos. De 4 a 6 jugadores.</p><div id="desfile" aria-hidden="true"></div></section>
+  <form id="entrada">
+    <label for="nombre">Tu nombre</label><input id="nombre" maxlength="14" autocomplete="nickname" required>
+    <span id="lf">Tu ficha</span><div id="fichas" role="radiogroup" aria-labelledby="lf"></div>
+    <label for="codigo">Código de sala</label><input id="codigo" maxlength="4" placeholder="Déjalo vacío para crear una" autocomplete="off">
+    <button class="fuerte" id="entrar">Crear sala</button><button type="button" id="volver" hidden></button>
+  </form>
+</main>
+<main id="mesa" hidden>
+  <div id="tablero"></div>
+  <aside><header><b class="logo">Ragequit</b><span id="sala"></span><button id="invitar">Copiar invitación</button><button id="sonido" aria-pressed="true">Sonido: sí</button></header>
+    <section id="accion" aria-live="polite"></section>
+    <section id="ajustes" hidden>
+      <label for="tam">Tamaño del tablero</label>
+      <select id="tam"><option value="auto">Automático según jugadores</option><option value="40">Normal: 40 casillas, 22 juegos</option><option value="48">Grande: 48 casillas, 28 juegos</option><option value="56">Enorme: 56 casillas, 34 juegos</option></select>
+      <label for="lista">Vuestros juegos, del peor al mejor (uno por línea)</label><textarea id="lista" rows="10" spellcheck="false"></textarea><p id="cuenta" class="nota"></p>
+      <button id="guardar">Guardar lista</button></section>
+    <section id="jugadores"></section><section id="tratos"></section><section id="mios"></section>
+    <details id="diario" open><summary>Registro</summary><ol id="log"></ol></details>
+    <button id="rendirse" class="suave" hidden>Abandonar la partida</button>
+  </aside>
+</main>
+<dialog id="dlg"></dialog><div id="aviso" role="status"></div>
+<script src="juego.js"></script></body></html>
