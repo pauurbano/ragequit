@@ -1,0 +1,3 @@
+Pon aqui las portadas (.jpg, .png o .webp) con el nombre del juego:
+rainbow six siege.jpg, deadlock.png...
+Da igual mayusculas, espacios y simbolos. Mejor en vertical (3:4).
