@@ -41,6 +41,7 @@ const ICO = {
   ban:'<rect x="12" y="12" width="76" height="76" rx="8" fill="#ff9130"/><path d="M28 12v76M43 12v76M58 12v76M73 12v76" stroke="#241030" stroke-width="7"/><rect x="34" y="42" width="32" height="24" rx="4" fill="#fff3e2"/><path d="M41 42v-7a9 9 0 0 1 18 0v7" fill="none" stroke="#fff3e2" stroke-width="6"/>',
   afk:'<path d="M18 60h58v22a10 10 0 0 1-10 10H28a10 10 0 0 1-10-10z" fill="#3f6bff"/><path d="M76 66h8a8 8 0 0 1 0 16h-8" fill="none" stroke="#3f6bff" stroke-width="6"/><path d="M34 50q-8-9 0-18t0-18M52 50q-8-9 0-18t0-18" fill="none" stroke="#241030" stroke-width="6" stroke-linecap="round"/>',
   goban:'<path d="M20 38h18l36-22v62L38 58H20z" fill="#f0453a"/><path d="M28 58h14l6 28H34z" fill="#241030"/><path d="M82 34l12-7M84 47h14M82 60l12 7" stroke="#241030" stroke-width="7" stroke-linecap="round"/>',
+  P:'<path d="M30 48V32a20 20 0 0 1 39-6" fill="none" stroke="#241030" stroke-width="10" stroke-linecap="round"/><rect x="18" y="46" width="64" height="46" rx="8" fill="#2fbf63" stroke="#241030" stroke-width="5"/><path d="M36 69l10 11 20-22" fill="none" stroke="#fff" stroke-width="8"/>',
   L:'<path d="M12 44h76v44H12z" fill="#a45cf0"/><path d="M8 26h84v20H8z" fill="#d8ff3e"/><path d="M43 26h14v62H43z" fill="#241030"/><path d="M50 26Q28 24 30 12q14-6 20 14 6-20 20-14 2 12-20 14z" fill="#ff5d8f"/>',
   C:'<path d="M18 8h46l20 20v64H18z" fill="#fff" stroke="#241030" stroke-width="5"/><path d="M30 42h40M30 56h40M30 70h24" stroke="#241030" stroke-width="6"/><circle cx="72" cy="76" r="17" fill="#2fbf63"/><path d="M64 76l6 7 11-13" fill="none" stroke="#fff" stroke-width="6"/>',
   T:'<circle cx="50" cy="50" r="40" fill="#ffd21f" stroke="#241030" stroke-width="5"/><path d="M50 24v40M34 50l16 18 16-18" fill="none" stroke="#241030" stroke-width="9"/>',
@@ -52,3 +53,16 @@ const ICO = {
   V1:'<g fill="#241030"><rect x="14" y="12" width="72" height="22" rx="4"/><rect x="14" y="39" width="72" height="22" rx="4"/><rect x="14" y="66" width="72" height="22" rx="4"/></g><g fill="#2fbf63"><circle cx="26" cy="23" r="5"/><circle cx="26" cy="50" r="5"/><circle cx="26" cy="77" r="5"/></g>',
   V2:'<path d="M58 4L20 56h24l-8 40 44-56H54z" fill="#ffd21f" stroke="#241030" stroke-width="5"/>'};
 const ico = k => `<svg viewBox="0 0 100 100" aria-hidden="true">${ICO[k]}</svg>`;
+
+// Billetes del Banco de Ragequit: dibujo propio, un color y un emblema por valor
+const VALORES = [500, 100, 50, 20, 10, 5, 1], TINTA = {500:['#ff9dbb', '#8a1240'], 100:['#e3f76a', '#4c5c00'], 50:['#c9a6f5', '#45187a'], 20:['#8fd6ff', '#0b4a78'], 10:['#ffc06b', '#7a3b00'], 5:['#8fe3c0', '#0b5a3d'], 1:['#efe5d3', '#5b4a38']};
+const EMBLEMA = {500:'M20 4l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z', 100:'M9 13h22q8 0 8 10t-6 10q-4 0-6-6H13q-2 6-6 6-6 0-6-10t8-10z', 50:'M5 4h30v26l-4 7H9l-4-7z', 20:'M7 5h26l5 31H2z', 10:'M9 15a11 11 0 0 1 22 0v11a11 11 0 0 1-22 0z', 5:'M14 4h12v10h10v12H26v10H14V26H4V14h10z', 1:'M20 4L36 20 20 36 4 20z'};
+const _bi = {};
+function fondoBillete(d) {
+  if (_bi[d]) return _bi[d]; const [f, t] = TINTA[d]; let r = ''; for (let i = 0; i < 12; i++) r += `<ellipse cx="100" cy="50" rx="46" ry="13" transform="rotate(${i * 15} 100 50)"/>`;
+  let o = ''; for (let i = 0; i < 7; i++) o += `<path d="M10 ${18 + i * 10.7}q22 -9 45 0t45 0 45 0 45 0"/>`;
+  return _bi[d] = 'url("data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><path fill="${f}" d="M0 0h200v100H0z"/><g fill="none" stroke="${t}" stroke-width=".8" opacity=".3">${o}</g><g fill="none" stroke="${t}" stroke-width=".9" opacity=".6">${r}</g><circle cx="100" cy="50" r="31" fill="${f}" stroke="${t}" stroke-width="3"/><circle cx="100" cy="50" r="27" fill="none" stroke="${t}" stroke-width="1"/><g fill="${t}" opacity=".85"><path transform="translate(22 32) scale(.9)" d="${EMBLEMA[d]}"/><path transform="translate(142 32) scale(.9)" d="${EMBLEMA[d]}"/></g><path d="M5 5h190v90H5z" fill="none" stroke="${t}" stroke-width="2.5"/><path d="M9 9h182v82H9z" fill="none" stroke="${t}" stroke-width="1"/><g font-family="Arial,sans-serif" font-weight="700" font-size="13" fill="${t}"><text x="14" y="24">${d}</text><text x="186" y="86" text-anchor="end">${d}</text></g></svg>`).replace(/'/g, '%27') + '")';
+}
+const billete = d => `<span class="billete" style='background-image:${fondoBillete(d)};color:${TINTA[d][1]}'><b>${d}</b></span>`;
+const desglosa = n => { const o = {}; for (const d of VALORES) { const k = Math.floor(n / d); if (k) o[d] = k; n -= k * d; } return o; };
+const enLista = b => VALORES.flatMap(d => Array(b?.[d] || 0).fill(d));

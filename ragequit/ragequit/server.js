@@ -1,7 +1,7 @@
 // Servidor de Ragequit. Sin dependencias: basta con Node 18 o superior.
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), {spawn} = require('child_process');
-const M = require('./motor');
+const M = require('./motor'), {crear} = require('./tablero');
 const PORT = +process.env.PORT || 3000, SAVE = path.join(__dirname, 'partidas.json');
 const LOCAL = process.argv.includes('--local') || !!process.env.PORT;
 let publica = null, rooms = {};
@@ -31,8 +31,9 @@ function entrar(r, name, piece) {
   }
   if (s.phase !== 'lobby') throw new Error('La partida ya ha empezado. Si estabas dentro, entra con el mismo nombre.');
   if (s.players.length >= 6) throw new Error('La sala está llena (máximo 6).');
-  const usadas = s.players.map(p => p.piece); piece = Number.isInteger(piece) && piece >= 0 && piece < FIG ? piece : 0;
-  while (usadas.includes(piece)) piece = (piece + 1) % FIG;
+  const libre = n => !s.players.some(p => p.piece === n);
+  if (!Number.isInteger(piece) || piece < 0 || piece >= FIG) piece = [0, 1, 2, 3, 4, 5].find(libre);
+  if (!libre(piece)) throw new Error(`Esa ficha ya la tiene ${s.players.find(p => p.piece === piece).name}. Elige otra.`);
   const id = 'j' + crypto.randomBytes(3).toString('hex');
   s.players.push({id, name, piece}); if (!s.host) s.host = id;
   M.prever(s); r.tok[token] = id; r.seen[id] = Date.now(); return token;
@@ -50,6 +51,12 @@ const srv = http.createServer(async (req, res) => {
       const x = {res, me}; x.to = setTimeout(() => { r.wait = r.wait.filter(y => y !== x); r.seen[me] = Date.now(); send(res, 200, foto(r, me)); }, 20000);
       r.wait.push(x); res.on('close', () => { clearTimeout(x.to); r.wait = r.wait.filter(y => y !== x); }); return;
     }
+    if (u.pathname === '/api/sala') { // qué fichas están cogidas, para la pantalla de entrada
+      const c = String(u.searchParams.get('room') || '').toUpperCase(), r = Object.hasOwn(rooms, c) && rooms[c]; if (!r) return send(res, 404, {error:'Esa sala no existe.'});
+      return send(res, 200, {phase:r.s.phase, cogidas:Object.fromEntries(r.s.players.map(p => [p.piece, p.name]))});
+    }
+    if (u.pathname === '/api/muestra') return send(res, 200, {board:crear(40), caps:CAPS});
+    if (/^\/fichas\/[1-6]\.png$/.test(u.pathname)) { res.writeHead(200, {'content-type':'image/png', 'cache-control':'public, max-age=3600'}); return fs.createReadStream(path.join(__dirname, 'public', u.pathname)).pipe(res); }
     if (u.pathname.startsWith('/portadas/')) {
       const f = decodeURIComponent(u.pathname.slice(10)); if (!Object.values(FIJAS).includes(f)) { res.writeHead(404); return res.end(); }
       const e = path.extname(f).slice(1).toLowerCase(); res.writeHead(200, {'content-type':'image/' + (e === 'jpg' ? 'jpeg' : e), 'x-content-type-options':'nosniff', 'cache-control':'public, max-age=3600'}); return fs.createReadStream(path.join(DIR, f)).pipe(res);

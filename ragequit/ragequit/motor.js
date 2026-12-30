@@ -38,6 +38,18 @@ function liquidez(s, p) {
   for (const [i, o] of Object.entries(s.props)) if (o.owner === p.id) c += o.lvl * (s.board[i].up || 0) / 2 + (o.mort ? 0 : hipoteca(s, i));
   return c;
 }
+// Billetes: cada jugador tiene los suyos y la banca da cambio. p.cash es siempre la suma de p.bills
+const BILLETES = [500, 100, 50, 20, 10, 5, 1], BOLSA = {500:2, 100:2, 50:2, 20:6, 10:5, 5:5, 1:5};
+const MENOS = {500:{100:5}, 100:{50:2}, 50:{20:2, 10:1}, 20:{10:2}, 10:{5:2}, 5:{1:5}};
+const suma = b => BILLETES.reduce((t, d) => t + d * (b[d] || 0), 0);
+function mete(b, amt) { for (const d of BILLETES) { const n = Math.floor(amt / d); if (n) b[d] = (b[d] || 0) + n; amt -= n * d; } }
+function saca(b, amt) {
+  for (const d of BILLETES) { const n = Math.min(b[d] || 0, Math.floor(amt / d)); if (n) b[d] -= n; amt -= n * d; }
+  if (amt) { const d = [...BILLETES].reverse().find(d => b[d] && d > amt); b[d]--; mete(b, d - amt); } // paga con uno mayor y recibe la vuelta
+}
+function cuadra(s) { if (s.phase !== 'lobby') for (const p of s.players) { p.bills ??= {}; const x = p.cash - suma(p.bills); if (x > 0) mete(p.bills, x); else if (x < 0) saca(p.bills, -x); } }
+const fajo = b => { const o = {}; if (b && typeof b === 'object') for (const d of BILLETES) if (b[d]) o[d] = int(b[d]); return o; };
+function pasaBilletes(a, b, f) { if (Object.entries(f || {}).every(([d, n]) => (a.bills[d] || 0) >= n)) for (const [d, n] of Object.entries(f || {})) { a.bills[d] -= n; b.bills[d] = (b.bills[d] || 0) + n; } }
 function owe(s, p, to, amt, why) {
   if (amt <= 0 || p.out) return;
   s.debts.push({from:p.id, to:to ? to.id : null, amt, why});
@@ -172,7 +184,7 @@ function empezar(s) {
   if (s.players.length < 4 || s.players.length > 6) no('Hacen falta entre 4 y 6 jugadores.');
   prever(s); s.phase = 'play'; s.props = {};
   s.board.forEach((t, i) => { if (t.price) s.props[i] = {owner:null, lvl:0, mort:false}; });
-  for (const p of s.players) Object.assign(p, {cash:INICIAL, pos:0, ban:0, pardons:[], out:false});
+  for (const p of s.players) Object.assign(p, {cash:INICIAL, bills:{...BOLSA}, pos:0, ban:0, pardons:[], out:false});
   s.decks = {L:shuffle(CARTAS.L.map((_, i) => i)), C:shuffle(CARTAS.C.map((_, i) => i))};
   Object.assign(s, {debts:[], queue:[], auction:null, card:null, trades:[], tid:0, dice:[1, 1], dbl:0, again:false, stage:'roll', winner:null, log:[]});
   let c = s.players.map((_, i) => i);
@@ -185,7 +197,8 @@ function empezar(s) {
 }
 
 const int = x => Number.isInteger(x) && x >= 0 ? x : no('Número no válido.');
-function actuar(s, id, a, now = Date.now()) {
+function actuar(s, id, a, now = Date.now()) { const r = hacer(s, id, a, now); cuadra(s); return r; }
+function hacer(s, id, a, now) {
   const p = P(s, id); if (!p) no('No estás en esta partida.'); reloj = now;
   const host = () => id === s.host || no('Solo puede hacerlo quien creó la sala.');
   if (s.phase === 'lobby') {
@@ -225,6 +238,9 @@ function actuar(s, id, a, now = Date.now()) {
       mover(s, p, (p.pos + d[0] + d[1]) % s.tam); caer(s, p); break;
     }
     case 'card': mio(); if (!s.card) no('No hay ninguna carta.'); if (now < s.card.t) no('Deja que los demás lean la carta.'); aplica(s, p); break;
+    case 'change': { const b = p.bills, d = BILLETES.includes(a.d) ? a.d : no('Ese billete no existe.');
+      if (a.mas) { const c = {...b}; let r = d; for (const x of BILLETES) if (x < d) { const n = Math.min(c[x] || 0, Math.floor(r / x)); c[x] = (c[x] || 0) - n; r -= n * x; } if (r) no(`No tienes billetes pequeños que sumen ${d}.`); c[d] = (c[d] || 0) + 1; p.bills = c; }
+      else { if (!b[d]) no('No tienes ese billete.'); if (!MENOS[d]) no('No hay billetes más pequeños.'); b[d]--; for (const [x, n] of Object.entries(MENOS[d])) b[x] = (b[x] || 0) + n; } break; }
     case 'bail': mio(); if (!p.ban || s.stage !== 'roll') no('Ahora no puedes.'); if (p.cash < FIANZA) no('No te llega.');
       p.cash -= FIANZA; p.ban = 0; say(s, `${p.name} paga ${FIANZA} y sale del baneo.`); break;
     case 'pardon': mio(); if (!p.ban || s.stage !== 'roll' || !p.pardons.length) no('Ahora no puedes.');
@@ -257,16 +273,18 @@ function actuar(s, id, a, now = Date.now()) {
       if (!o.mort) no('No está en pausa.'); if (p.cash < c) no('No te llega.'); p.cash -= c; o.mort = false; say(s, `${p.name} reactiva ${t.name} por ${c}.`); break; }
     case 'trade': {
       const ids = l => Array.isArray(l) ? [...new Set(l.map(int))] : [];
-      const n = {id:++s.tid, from:id, to:a.to, give:ids(a.give), get:ids(a.get), giveCash:int(a.giveCash), getCash:int(a.getCash), givePardon:Math.min(2, int(a.givePardon)), getPardon:Math.min(2, int(a.getPardon))};
+      const gb = fajo(a.giveBills), rb = fajo(a.getBills);
+      const n = {id:++s.tid, from:id, to:a.to, give:ids(a.give), get:ids(a.get), giveBills:gb, getBills:rb, giveCash:a.giveBills ? suma(gb) : int(a.giveCash), getCash:a.getBills ? suma(rb) : int(a.getCash), givePardon:Math.min(2, int(a.givePardon)), getPardon:Math.min(2, int(a.getPardon))};
       if (!(n.give.length + n.get.length + n.giveCash + n.getCash + n.givePardon + n.getPardon)) no('El trato está vacío.');
       tradeOk(s, n); s.trades = s.trades.filter(x => !(x.from === id && x.to === n.to)); s.trades.push(n);
       say(s, `${p.name} propone un trato a ${P(s, n.to).name}.`); break; }
     case 'accept': { const n = s.trades.find(x => x.id === a.id && x.to === id); if (!n) no('Ese trato ya no existe.');
       if (s.auction) no('Espera a que acabe la subasta.'); tradeOk(s, n); const f = P(s, n.from);
+      pasaBilletes(f, p, n.giveBills); pasaBilletes(p, f, n.getBills);
       f.cash += n.getCash - n.giveCash; p.cash += n.giveCash - n.getCash;
       for (let k = n.givePardon; k--;) p.pardons.push(f.pardons.shift()); for (let k = n.getPardon; k--;) f.pardons.push(p.pardons.shift());
       for (const [l, q] of [[n.give, p], [n.get, f]]) for (const i of l) { own(s, i).owner = q.id; if (own(s, i).mort) owe(s, q, null, interes(s, i), 'interés de ' + s.board[i].name); }
-      s.trades = s.trades.filter(x => x !== n); say(s, `Trato cerrado entre ${f.name} y ${p.name}.`); emit(s, {k:'deal', p:f.id, to:p.id, give:n.give, get:n.get, giveCash:n.giveCash, getCash:n.getCash, givePardon:n.givePardon, getPardon:n.getPardon}); break; }
+      s.trades = s.trades.filter(x => x !== n); say(s, `Trato cerrado entre ${f.name} y ${p.name}.`); emit(s, {k:'deal', p:f.id, to:p.id, give:n.give, get:n.get, giveCash:n.giveCash, getCash:n.getCash, giveBills:n.giveBills, getBills:n.getBills, givePardon:n.givePardon, getPardon:n.getPardon}); break; }
     case 'reject': { const n = s.trades.find(x => x.id === a.id && (x.to === id || x.from === id)); if (!n) no('Ese trato ya no existe.');
       s.trades = s.trades.filter(x => x !== n); say(s, n.to === id ? `${p.name} rechaza el trato.` : `${p.name} retira su trato.`); break; }
     case 'bankrupt': { const d = s.debts.find(x => x.from === id); if (!d) no('No tienes deudas.');
@@ -278,7 +296,7 @@ function actuar(s, id, a, now = Date.now()) {
 }
 function tick(s, now = Date.now()) {
   if (s.phase !== 'play' || !s.auction || now < s.auction.end) return false;
-  cerrarSubasta(s); pump(s, now); return true;
+  cerrarSubasta(s); pump(s, now); cuadra(s); return true;
 }
 function vista(s) {
   const {decks, ...v} = s;

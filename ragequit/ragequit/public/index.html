@@ -4,12 +4,18 @@
 <link rel="preload" href="fuentes/press-start-2p.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="estilo.css"></head><body>
 <main id="puerta">
-  <section class="poster"><h1>Ragequit</h1><p>Compra juegos, sube el alquiler y arruina a tus amigos. De 4 a 6 jugadores.</p><div id="desfile" aria-hidden="true"></div></section>
+  <div id="escena" aria-hidden="true"></div>
+  <header id="rotulo"><h1>Ragequit</h1><p>Compra juegos, sube el alquiler y arruina a tus amigos.</p></header>
   <form id="entrada">
-    <label for="nombre">Tu nombre</label><input id="nombre" maxlength="14" autocomplete="nickname" required>
-    <span id="lf">Tu ficha</span><div id="fichas" role="radiogroup" aria-labelledby="lf"></div>
-    <label for="codigo">Código de sala</label><input id="codigo" maxlength="4" placeholder="Déjalo vacío para crear una" autocomplete="off">
-    <button class="fuerte" id="entrar">Crear sala</button><button type="button" id="volver" hidden></button>
+    <h2>Entra a jugar</h2>
+    <div class="cuerpo">
+      <div class="par"><div><label for="nombre">Tu nombre</label><input id="nombre" maxlength="14" autocomplete="nickname" required></div>
+      <div><label for="codigo">Código de sala</label><input id="codigo" maxlength="4" placeholder="Nueva" autocomplete="off" aria-describedby="infosala"></div></div>
+      <p id="infosala" class="nota" role="status">Deja el código vacío para crear una sala nueva.</p>
+      <span id="lf">Elige tu ficha</span><div id="fichas" role="radiogroup" aria-labelledby="lf"></div>
+      <button class="fuerte" id="entrar">Crear sala</button><button type="button" id="volver" hidden></button>
+      <p class="nota pie">De 4 a 6 jugadores</p>
+    </div>
   </form>
 </main>
 <main id="mesa" hidden>
@@ -22,6 +28,7 @@
     <section id="jugadores"></section><section id="tratos"></section>
     <details id="diario" open><summary>Registro</summary><ol id="log"></ol></details>
     <button id="rendirse" class="suave" hidden>Abandonar la partida</button></div>
+    <section id="cartera" hidden><h2>Tu cartera</h2><span class="nota" id="total"></span><div id="pilas" class="pilas"></div></section>
     <section id="mios" hidden><h2>Tu biblioteca</h2><span class="nota" id="ncartas"></span><div id="abanico" class="abanico"></div></section>
   </aside>
 </main>
