@@ -1,0 +1,1 @@
+{"name":"ragequit","version":"1.0.0","private":true,"scripts":{"start":"node server.js","local":"node server.js --local","test":"node prueba.js"},"engines":{"node":">=18"}}
