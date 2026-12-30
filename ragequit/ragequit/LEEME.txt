@@ -1,0 +1,22 @@
+RAGEQUIT
+
+Para jugar
+1. Instala Node.js 18 o superior (https://nodejs.org) si no lo tienes.
+2. Descomprime la carpeta y haz doble clic en iniciar.bat.
+3. En la ventana negra saldrá el enlace de Cloudflare. Crea la sala en tu navegador y pulsa "Copiar invitación".
+4. Tus amigos abren el enlace. Deja la ventana negra abierta mientras jugáis.
+
+Si alguien se cae, vuelve a entrar con el mismo nombre (puede tardar unos 35 segundos en liberarse).
+Si cierras el servidor, la partida se guarda en partidas.json, pero el enlace cambia: pasa el nuevo.
+
+Cambiar cosas: juegos, precios, cartas y casillas están en tablero.js.
+Comprobar las reglas tras un cambio: node prueba.js
+
+Portadas: pon tus imagenes en public/portadas con el nombre del juego (deadlock.jpg) y saldran siempre.
+Nadie puede cambiarlas desde el juego.
+
+Diseno: los colores y las letras estan al principio de public/estilo.css (:root). La musica se genera en public/musica.js.
+
+Ruleta de minijuegos (esquina del tablero): 8 minijuegos. Premios, tiempos y reglas en minijuegos.js; pantallas en public/minijuegos.js.
+Cartas secretas: DDoS, Lag, Reporte falso, Hackeo y Escudo. Maximo 2 guardadas por jugador; solo las ve su dueno.
+Cartas de caos: Cuentas cruzadas, Cambio de servidor y Rebajas de Steam. Estan mezcladas en los dos mazos (tablero.js).
